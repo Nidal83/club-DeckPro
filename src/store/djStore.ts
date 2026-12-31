@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { analyzeYouTubeTempo, getPitchForBpmSync } from "../bpm/bpmAnalyzer";
 import { createInitialEffects, createInitialSamplerPads, createInitialSoundFx } from "../data/djEffects";
-import { extractYouTubeVideoId, fetchYouTubeTrackMeta } from "../services/youtubeService";
+import { extractYouTubeListId, extractYouTubeVideoId, fetchYouTubeTrackMeta, isPrivateList, PLAYLIST_EMBED } from "../services/youtubeService";
 import type {
   AiSuggestion,
   DeckId,
@@ -34,6 +34,8 @@ const createDeck = (id: DeckId): DeckState => ({
   id,
   url: "",
   videoId: null,
+  listId: null,
+  list: null,
   title: `Deck ${id}`,
   status: "idle",
   error: null,
@@ -98,6 +100,7 @@ interface DjStore {
   updateSoundFx: (fxId: string, patch: Partial<SoundFxState>) => void;
   updateSamplerPad: (padId: number, patch: Partial<SamplerPadState>) => void;
   addPlaylistTrack: (track: PlaylistTrack) => void;
+  addPlaylistTracks: (tracks: PlaylistTrack[]) => void;
   removePlaylistTrack: (trackId: string) => void;
   queueTrack: (trackId: string, deckId: DeckId) => void;
   reorderPlaylist: (trackId: string, direction: -1 | 1) => void;
@@ -204,9 +207,15 @@ export const useDjStore = create<DjStore>((set, get) => ({
 
   loadYouTubeTrack: async (deckId, url, autoPlay = false) => {
     const loadId = get().decks[deckId].loadId + 1;
-    const videoId=extractYouTubeVideoId(url);
+    const listId=extractYouTubeListId(url);
+    const single=extractYouTubeVideoId(url);
+    if(listId && isPrivateList(listId) && !single) {get().updateDeck(deckId,{error:"Watch Later and Liked lists are private. Use a Public or Unlisted playlist."});return;}
+    const playableList=listId && !isPrivateList(listId)?listId:null;
+    const videoId=single ?? (playableList?PLAYLIST_EMBED:null);
     if(!videoId) {get().updateDeck(deckId,{error:"Enter a valid YouTube URL."});return;}
-    get().updateDeck(deckId, { loadId, autoPlay, source:"youtube", url, localFile:null, videoId, title:"YouTube "+videoId, status:"loading", error:null, isPlaying:false, currentTime:0, duration:0, beatGrid:[], downbeats:[] });
+    get().updateDeck(deckId, { loadId, autoPlay, source:"youtube", url, localFile:null, videoId, listId:playableList, list:null, title:playableList?"Loading playlist":"YouTube "+videoId, status:"loading", error:null, isPlaying:false, currentTime:0, duration:0, beatGrid:[], downbeats:[] });
+    // A playlist reports each track's title from the player as it advances.
+    if(playableList) return;
 
     try {
       const meta = await fetchYouTubeTrackMeta(url);
@@ -281,6 +290,11 @@ export const useDjStore = create<DjStore>((set, get) => ({
   addPlaylistTrack: (track) =>
     set((state) => ({
       playlist: [track, ...state.playlist]
+    })),
+
+  addPlaylistTracks: (tracks) =>
+    set((state) => ({
+      playlist: [...state.playlist, ...tracks]
     })),
 
   removePlaylistTrack: (trackId) =>

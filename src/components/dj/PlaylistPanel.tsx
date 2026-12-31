@@ -2,7 +2,8 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ListMusic, Save, Search, Trash2 } from "lucide-react";
 import { analyzeYouTubeTempo } from "../../bpm/bpmAnalyzer";
 import { playlistStorage } from "../../services/playlistStorage";
-import { fetchYouTubeTrackMeta } from "../../services/youtubeService";
+import { extractYouTubeListId, extractYouTubeVideoId, fetchYouTubePlaylistIds, fetchYouTubeTrackMeta, isPrivateList } from "../../services/youtubeService";
+import { addVideosToLibrary } from "../../services/library";
 import { useDjStore } from "../../store/djStore";
 import type { DeckId, PlaylistTrack } from "../../types/dj";
 import { ControlButton } from "./ControlButton";
@@ -84,6 +85,14 @@ export function PlaylistPanel() {
     setStatus("Adding");
 
     try {
+      const listId = extractYouTubeListId(nextUrl);
+      if (listId && !(isPrivateList(listId) && extractYouTubeVideoId(nextUrl))) {
+        const added = await addVideosToLibrary(await fetchYouTubePlaylistIds(listId), (done, total) => setStatus(`Adding ${done}/${total}`));
+        setUrl("");
+        setStatus(added ? `Added ${added} tracks` : "Already queued");
+        return;
+      }
+
       const meta = await fetchYouTubeTrackMeta(nextUrl);
       const analysis = analyzeYouTubeTempo(meta.videoId, meta.title);
       const track: PlaylistTrack = {
@@ -157,7 +166,7 @@ export function PlaylistPanel() {
           <input
             value={url}
             onChange={(event) => setUrl(event.target.value)}
-            placeholder="Add YouTube link"
+            placeholder="Add a video or playlist link"
             className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/45 px-3 py-2 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-sky-300"
           />
           <ControlButton type="submit" data-hint="Add to queue." label="Add YouTube link" tone="blue">

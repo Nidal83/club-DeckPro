@@ -49,6 +49,11 @@ export interface EqState {
   low: number;
 }
 
+export interface DeckList {
+  ids: string[];
+  index: number;
+}
+
 export interface DeckState {
   loadId: number;
   autoPlay: boolean;
@@ -57,6 +62,9 @@ export interface DeckState {
   id: DeckId;
   url: string;
   videoId: string | null;
+  /** YouTube playlist being streamed on this deck, if any. */
+  listId: string | null;
+  list: DeckList | null;
   title: string;
   status: DeckStatus;
   error: string | null;

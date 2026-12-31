@@ -78,3 +78,13 @@
   .studio[data-hints=true] .mobile-cross .fader-scale span {display:none}
   .studio[data-hints=true] .studio-title {min-width:0}
 }
+/* Short laptop windows: drop the captions under sliders, effects and pads so the crossfader always fits. */
+@media(min-width:851px) and (max-height:800px){
+  .studio[data-hints=true] .live-mixer label[data-hint]::after,
+  .studio[data-hints=true] .live-mixer .channel button[data-hint]::after,
+  .studio[data-hints=true] .tempo label[data-hint]::after,
+  .studio[data-hints=true] .fx-controls :is(button,label)[data-hint]::after,
+  .studio[data-hints=true] .pad-row button[data-hint]::after,
+  .studio[data-hints=true] .fader-scale button[data-hint]::after,
+  .studio[data-hints=true] .console-drawer>nav button[data-hint]::after {display:none}
+}

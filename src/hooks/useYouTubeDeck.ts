@@ -3,6 +3,7 @@ import { calculateCrossfadeGain } from "../audio/audioEngine";
 import { audioEngine } from "../audio/audioEngine";
 import { channels, LiveChannel, tapEffects, holdEffects } from "../audio/liveChannel";
 import { useLive, usePreferences, changeLive, resetFx } from "../store/performance";
+import { analyzeYouTubeTempo } from "../bpm/bpmAnalyzer";
 import { deckPlayerRegistry } from "../services/deckPlayerRegistry";
 import { useDjStore } from "../store/djStore";
 import type { DeckId } from "../types/dj";
@@ -147,7 +148,7 @@ export function useYouTubeDeck(deckId: DeckId, elementId: string) {
         onAutoplayBlocked: () => {
           if (current()) useDjStore.getState().updateDeck(deckId, {isPlaying:false,error:"Playback blocked. Press Play inside this deck’s YouTube player."});
         }
-      }, controller.signal).then(ready).catch(error => fail(error.message));
+      }, controller.signal, deck.listId).then(ready).catch(error => fail(error.message));
     }
 
     return () => {
@@ -159,7 +160,7 @@ export function useYouTubeDeck(deckId: DeckId, elementId: string) {
       host.replaceChildren();
       playerRef.current = null;
     };
-  }, [deck.videoId, deck.localFile, deck.autoPlay, deck.loadId, deckId, elementId]);
+  }, [deck.videoId, deck.listId, deck.localFile, deck.autoPlay, deck.loadId, deckId, elementId]);
 
   const loop = useLive(s => s[deckId].loop);
   useEffect(() => {
@@ -181,6 +182,27 @@ export function useYouTubeDeck(deckId: DeckId, elementId: string) {
       }
 
       useDjStore.getState().setDeckPosition(deckId, player.getCurrentTime(), player.getDuration());
+
+      const list = player.getList?.();
+      if (!list) return;
+      const { decks, updateDeck } = useDjStore.getState();
+      const { list: known, title, pitch } = decks[deckId];
+      const moved = !known || known.index !== list.index || known.ids[known.index] !== list.ids[list.index];
+      if (moved) {
+        changeLive(deckId, { loop: 0 });
+        player.setPlaybackRate(1 + pitch / 100);
+      }
+      if (moved || known.ids.length !== list.ids.length || (list.title && list.title !== title)) {
+        const tempo = analyzeYouTubeTempo(list.videoId, list.title);
+        updateDeck(deckId, {
+          list: { ids: [...list.ids], index: list.index },
+          title: list.title || `Track ${list.index + 1}`,
+          bpm: tempo.bpm,
+          targetBpm: tempo.bpm,
+          beatGrid: tempo.beatGrid,
+          downbeats: tempo.downbeats
+        });
+      }
     }, 250);
 
     return () => window.clearInterval(timer);
@@ -188,6 +210,7 @@ export function useYouTubeDeck(deckId: DeckId, elementId: string) {
 
   const play = useCallback(() => playerRef.current?.play(), []);
   const pause = useCallback(() => playerRef.current?.pause(), []);
+  const playAt = useCallback((index: number) => playerRef.current?.playAt?.(index), []);
   const seekTo = useCallback(
     (seconds: number) => {
       const deckState = useDjStore.getState().decks[deckId];
@@ -285,6 +308,7 @@ export function useYouTubeDeck(deckId: DeckId, elementId: string) {
 
   return {
     play,
+    playAt,
     pause,
     seekTo,
     jog,

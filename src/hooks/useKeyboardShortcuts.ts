@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { moveFader,stopFade } from "../services/crossfade";
+import { triggerSfxPad } from "../components/dj/SfxBar";
 import { deckPlayerRegistry } from "../services/deckPlayerRegistry";
 import { useDjStore } from "../store/djStore";
 import { triggerSlot, usePreferences, holdFavorite, releaseFavorite, international } from "../store/performance";
@@ -82,6 +83,12 @@ export function useKeyboardShortcuts() {
         else { held.set(event.code || event.key,id); triggerSlot(id,1,true); }
         return;
       }
+      if (/^[1-5]$/.test(key) && !event.altKey) {
+        event.preventDefault();
+        if (!event.repeat) triggerSfxPad(Number(key) - 1);
+        return;
+      }
+
       if (key === "q") {
         event.preventDefault();
         moveFader(Math.max(0, mixer.crossfader - 5));

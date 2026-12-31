@@ -8,6 +8,7 @@ import { LibraryDrawer } from "../components/dj/LibraryDrawer";
 import { RecordingPanel } from "../components/dj/RecordingPanel";
 import { SamplerPads } from "../components/dj/SamplerPads";
 import { SoundFxPanel } from "../components/dj/SoundFxPanel";
+import { SfxBar } from "../components/dj/SfxBar";
 import { LiveSettings } from "../components/dj/LiveSettings";
 import { useMixerMeter } from "../hooks/useMixerMeter";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
@@ -45,6 +46,7 @@ export function DjStudio() {
     <div className="console-body">{ids.map(id=><div key={id} className="deck-slot" data-side={id==="B"?"right":"left"}
       data-show={id==="B"||id===(active==="B"?"A":active)} data-mobile={active===id}><Deck deckId={id} toolsHost={toolsHost}/></div>)}<Mixer/></div>
     <div className="mobile-cross"><Crossfader/></div>
+    <SfxBar/>
     <footer className="console-drawer">
       <nav>{tabs.map(([name,Icon])=><button data-hint={tab===name?"Tap to close.":drawerHints[name]} key={name} onClick={()=>toggle(name)} aria-expanded={tab===name} aria-controls="drawer-content"><Icon size={16}/><span>{name}</span></button>)}
       {tab&&<button data-hint="Close drawer." className="drawer-close" aria-label="Close drawer" onClick={()=>setTab(null)}><X size={17}/></button>}</nav>

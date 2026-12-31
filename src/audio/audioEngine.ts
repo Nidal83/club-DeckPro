@@ -1,4 +1,5 @@
 import * as Tone from "tone";
+import { renderSfx, type BasicSfx } from "./basicSfx";
 import type { DeckId, FadeCurve } from "../types/dj";
 
 export const calculateCrossfadeGain = (deckId: DeckId, crossfader: number, curve: FadeCurve) => {
@@ -122,6 +123,46 @@ class ProfessionalAudioEngine {
   stopSamplerPad(padId: number) {
     this.sampleSources.get(padId)?.stop();
     this.sampleSources.delete(padId);
+  }
+
+  private sfxBuffers = new Map<BasicSfx, AudioBuffer>();
+  private sfxSources = new Map<BasicSfx, { source: AudioBufferSourceNode; gain: GainNode }>();
+
+  /** Plays one of the five basic effects over whatever the decks are playing. Resolves to its length in seconds. */
+  async playSfx(name: BasicSfx, volume: number) {
+    await this.initialize();
+    const context = this.context();
+    let buffer = this.sfxBuffers.get(name);
+    if (!buffer) {
+      const samples = renderSfx(name, context.sampleRate);
+      buffer = context.createBuffer(1, samples.length, context.sampleRate);
+      buffer.copyToChannel(samples, 0);
+      this.sfxBuffers.set(name, buffer);
+    }
+    this.stopSfx(name);
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    gain.gain.value = volume / 100;
+    source.buffer = buffer;
+    source.connect(gain).connect(this.masterGain!);
+    const voice = { source, gain };
+    source.onended = () => {
+      gain.disconnect();
+      if (this.sfxSources.get(name) === voice) this.sfxSources.delete(name);
+    };
+    this.sfxSources.set(name, voice);
+    source.start();
+    return buffer.duration;
+  }
+
+  stopSfx(name?: BasicSfx) {
+    const now = this.sfxSources.size ? this.context().currentTime : 0;
+    for (const [key, { source, gain }] of [...this.sfxSources]) {
+      if (name && key !== name) continue;
+      gain.gain.setTargetAtTime(0, now, 0.012);
+      source.stop(now + 0.08);
+      this.sfxSources.delete(key);
+    }
   }
 
   stopTone(key:string) { this.voices.get(key)?.(); }

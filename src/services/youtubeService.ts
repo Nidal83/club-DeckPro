@@ -13,6 +13,13 @@ interface YouTubeRawPlayer {
   getAvailablePlaybackRates?: () => number[];
   getDuration: () => number;
   getCurrentTime: () => number;
+  nextVideo?: () => void;
+  previousVideo?: () => void;
+  playVideoAt?: (index: number) => void;
+  cuePlaylist?: (ids: string[], index?: number) => void;
+  getPlaylist?: () => string[] | null;
+  getPlaylistIndex?: () => number;
+  getVideoData?: () => { video_id?: string; title?: string };
   destroy: () => void;
 }
 
@@ -67,6 +74,8 @@ export interface YouTubeDeckPlayer {
   getPlaybackRate: () => number;
   getDuration: () => number;
   getCurrentTime: () => number;
+  playAt?: (index: number) => void;
+  getList?: () => { ids: string[]; index: number; videoId: string; title: string } | null;
   destroy: () => void;
 }
 
@@ -97,6 +106,27 @@ export const extractYouTubeVideoId = (url: string): string | null => {
     return null;
   }
 };
+
+/** Official embed path that plays a playlist from its first video. */
+export const PLAYLIST_EMBED = "videoseries";
+
+export const extractYouTubeListId = (url: string): string | null => {
+  try {
+    const input = url.trim();
+    const parsed = new URL(/^https?:\/\//i.test(input) ? input : "https://" + input);
+    const host = parsed.hostname.replace(/^www\./, "");
+    if (host !== "youtu.be" && host !== "youtube.com" && !host.endsWith(".youtube.com")) return null;
+    const list = parsed.searchParams.get("list");
+    return list && /^[\w-]{2,}$/.test(list) ? list : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Watch Later and Liked videos only exist inside the owner's signed-in YouTube account. */
+export const isPrivateList = (listId: string) => listId === "WL" || listId === "LL";
+
+export const isYouTubeLink = (url: string) => Boolean(extractYouTubeVideoId(url) || extractYouTubeListId(url));
 
 export const getYouTubeWatchUrl = (videoId: string) => `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
 
@@ -169,6 +199,57 @@ export const fetchYouTubeTrackMeta = async (url: string): Promise<YouTubeTrackMe
   }
 };
 
+const titleCache = new Map<string, Promise<string>>();
+export const fetchYouTubeTitle = (videoId: string) => {
+  let title = titleCache.get(videoId);
+  if (!title) {
+    title = fetchYouTubeTrackMeta(getYouTubeWatchUrl(videoId)).then((meta) => meta.title);
+    titleCache.set(videoId, title);
+  }
+  return title;
+};
+
+/** Titles arrive a few at a time so a long playlist does not flood the network. */
+export const fetchYouTubeTitles = async (ids: string[], onTitle: (id: string, title: string) => void, signal?: AbortSignal) => {
+  const queue = [...ids];
+  await Promise.all(
+    Array.from({ length: 5 }, async () => {
+      for (let id = queue.shift(); id && !signal?.aborted; id = queue.shift()) {
+        const title = await fetchYouTubeTitle(id);
+        if (!signal?.aborted) onTitle(id, title);
+      }
+    })
+  );
+};
+
+/** Reads the videos of a public or unlisted playlist through a temporary, silent player. */
+export const fetchYouTubePlaylistIds = async (listId: string): Promise<string[]> => {
+  const unavailable = "Could not open this playlist. Make sure it is Public or Unlisted.";
+  if (isPrivateList(listId)) throw new Error(unavailable);
+  const api = await loadYouTubeIframeApi();
+  const holder = document.createElement("div");
+  holder.style.cssText = "position:fixed;left:-9999px;top:0;width:240px;height:200px";
+  holder.setAttribute("aria-hidden", "true");
+  const frame = document.createElement("iframe");
+  const params = new URLSearchParams({ enablejsapi: "1", origin: window.location.origin, listType: "playlist", list: listId });
+  frame.src = `https://www.youtube.com/embed/${PLAYLIST_EMBED}?${params}`;
+  frame.referrerPolicy = "strict-origin-when-cross-origin";
+  holder.append(frame);
+  document.body.append(holder);
+  const player = new api.Player(frame, { videoId: PLAYLIST_EMBED });
+  try {
+    for (let waited = 0; waited < 12000; waited += 250) {
+      await new Promise((resolve) => window.setTimeout(resolve, 250));
+      const ids = player.getPlaylist?.();
+      if (ids?.length) return [...ids];
+    }
+    throw new Error(unavailable);
+  } finally {
+    player.destroy();
+    holder.remove();
+  }
+};
+
 export const createYouTubeDeckPlayer = async (
   deckId: DeckId,
   mount: HTMLElement,
@@ -181,10 +262,15 @@ export const createYouTubeDeckPlayer = async (
     onError?: (event: { data: number }) => void;
     onAutoplayBlocked?: () => void;
   },
-  signal: AbortSignal
+  signal: AbortSignal,
+  listId: string | null = null
 ): Promise<YouTubeDeckPlayer> => {
+  // Set once the listener asks for playback, so skipping a blocked video keeps the deck's play state.
+  let wantsPlay = false;
+  let skipped = 0;
   const frame=document.createElement("iframe");
-  const params=new URLSearchParams({enablejsapi:"1",origin:window.location.origin,playsinline:"1",controls:"1",autoplay:"0"});
+  const params=new URLSearchParams({enablejsapi:"1",origin:window.location.origin,playsinline:"1",controls:"1",autoplay:"0",disablekb:"1"});
+  if(listId){params.set("listType","playlist");params.set("list",listId);}
   frame.src=`https://www.youtube.com/embed/${encodeURIComponent(videoId)}?${params}`;
   frame.title=`YouTube player on Deck ${deckId}`;
   frame.allow="autoplay; encrypted-media; fullscreen";
@@ -218,8 +304,8 @@ export const createYouTubeDeckPlayer = async (
           callbacks.onReady?.(rawPlayer.getDuration());
           resolve({
             deckId,
-            play: () => rawPlayer.playVideo(),
-            pause: () => rawPlayer.pauseVideo(),
+            play: () => { wantsPlay = true; rawPlayer.playVideo(); },
+            pause: () => { wantsPlay = false; rawPlayer.pauseVideo(); },
             cue: () => rawPlayer.seekTo(0, true),
             stop: () => rawPlayer.stopVideo(),
             seekTo: (seconds: number) => rawPlayer.seekTo(seconds, true),
@@ -234,11 +320,21 @@ export const createYouTubeDeckPlayer = async (
             getPlaybackRate: () => rawPlayer.getPlaybackRate?.() ?? 1,
             getDuration: () => rawPlayer.getDuration(),
             getCurrentTime: () => rawPlayer.getCurrentTime(),
+            playAt: (index: number) => { wantsPlay = true; rawPlayer.playVideoAt?.(index); },
+            getList: () => {
+              const ids = listId ? rawPlayer.getPlaylist?.() : null;
+              if (!ids?.length) return null;
+              const data = rawPlayer.getVideoData?.();
+              const index = Math.max(0, rawPlayer.getPlaylistIndex?.() ?? 0);
+              return { ids, index, videoId: data?.video_id || ids[index], title: data?.title ?? "" };
+            },
             destroy: () => rawPlayer.destroy()
           });
         },
         onStateChange: (event) => {
           if (event.data === api.PlayerState.PLAYING) {
+            wantsPlay = true;
+            skipped = 0;
             callbacks.onPlaying?.();
           }
 
@@ -247,11 +343,22 @@ export const createYouTubeDeckPlayer = async (
           }
 
           if (event.data === api.PlayerState.ENDED) {
+            // YouTube starts the next video by itself, so only the last one stops the deck.
+            const ids = listId ? rawPlayer.getPlaylist?.() : null;
+            if (ids && (rawPlayer.getPlaylistIndex?.() ?? 0) < ids.length - 1) return;
             callbacks.onEnded?.();
           }
         },
         onError: (event) => {
           window.clearTimeout(timeout);
+          const ids = listId ? rawPlayer.getPlaylist?.() : null;
+          const next = (rawPlayer.getPlaylistIndex?.() ?? 0) + 1;
+          if (ids && next < ids.length && skipped < ids.length) {
+            skipped += 1;
+            if (wantsPlay) rawPlayer.playVideoAt?.(next);
+            else rawPlayer.cuePlaylist?.([...ids], next);
+            return;
+          }
           callbacks.onError?.(event);
         },
         onAutoplayBlocked: callbacks.onAutoplayBlocked

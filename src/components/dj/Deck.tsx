@@ -3,11 +3,12 @@ import { Link, Pause, Play, SkipBack, Zap, FolderOpen } from "lucide-react";
 import { useDjStore } from "../../store/djStore";
 import type { DeckId } from "../../types/dj";
 import { useYouTubeDeck } from "../../hooks/useYouTubeDeck";
-import { extractYouTubeVideoId } from "../../services/youtubeService";
+import { isYouTubeLink } from "../../services/youtubeService";
 import { createPortal } from "react-dom";
 import { changeLive, useLive, toggleLoop, usePreferences } from "../../store/performance";
 import { QuickFx } from "./QuickFx";
 import { FavoritePad } from "./FavoritePad";
+import { DeckPlaylist } from "./DeckPlaylist";
 import { ControlButton } from "./ControlButton";
 import { JogWheel } from "./JogWheel";
 import { SliderControl } from "./SliderControl";
@@ -66,7 +67,7 @@ export function Deck({ deckId, toolsHost }: DeckProps) {
   const selectSource=(source:typeof deck.source)=>{
     if(source===deck.source)return;
     setUrl("");
-    updateDeck(deckId,{source,loadId:deck.loadId+1,autoPlay:false,localFile:null,videoId:null,url:"",title:"",duration:0,currentTime:0,status:"idle",error:null,isPlaying:false,beatGrid:[],downbeats:[]});
+    updateDeck(deckId,{source,loadId:deck.loadId+1,autoPlay:false,localFile:null,videoId:null,listId:null,list:null,url:"",title:"",duration:0,currentTime:0,status:"idle",error:null,isPlaying:false,beatGrid:[],downbeats:[]});
   };
   const [cueInput, setCueInput] = useState("0:00");
   const [padMode,setPadMode] = useState<"Hot Cues" | "Loops" | "FX">("Hot Cues");
@@ -136,12 +137,12 @@ export function Deck({ deckId, toolsHost }: DeckProps) {
       onPaste={e=>{
         if(deck.isPlaying || (e.target as HTMLElement).closest("input,textarea,[contenteditable=true]"))return;
         const link=e.clipboardData.getData("text/plain").trim();
-        if(extractYouTubeVideoId(link)){e.preventDefault();void loadYouTubeTrack(deckId,link);}
+        if(isYouTubeLink(link)){e.preventDefault();void loadYouTubeTrack(deckId,link);}
       }}
       onDragOver={e=>{if(e.dataTransfer.types.some(t=>t==="text/uri-list"||t==="text/plain"))e.preventDefault();}}
       onDrop={e=>{
         const link=(e.dataTransfer.getData("text/uri-list").split(/\r?\n/).find(line=>line&&!line.startsWith("#"))||e.dataTransfer.getData("text/plain")).trim();
-        if(extractYouTubeVideoId(link)){e.preventDefault();if(!deck.isPlaying)void loadYouTubeTrack(deckId,link);}
+        if(isYouTubeLink(link)){e.preventDefault();if(!deck.isPlaying)void loadYouTubeTrack(deckId,link);}
       }}>
       <header className="track-head">
         <b className="deck-letter">{deckId}</b>
@@ -160,7 +161,7 @@ export function Deck({ deckId, toolsHost }: DeckProps) {
           id={`youtube-url-${deckId}`}
           value={url}
           onChange={(event) => setUrl(event.target.value)}
-          placeholder="Paste YouTube link"
+          placeholder="Paste a video or playlist link"
           className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/45 px-3 py-2 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-sky-300"
         />
         <ControlButton data-hint="Cue this link." type="submit" label={`Load deck ${deckId}`} tone="blue">
@@ -172,7 +173,7 @@ export function Deck({ deckId, toolsHost }: DeckProps) {
           event.target.value = "";
           if (!file) return;
           setUrl("");
-          updateDeck(deckId, { source:"local", loadId: deck.loadId + 1, localFile: file, autoPlay: false, url: "", videoId: null,
+          updateDeck(deckId, { source:"local", loadId: deck.loadId + 1, localFile: file, autoPlay: false, url: "", videoId: null, listId: null, list: null,
             title: file.name, duration: 0, currentTime: 0, isPlaying: false, status: "loading", error: null,
             beatGrid: [], downbeats: [], targetBpm: null });
         }} />
@@ -188,6 +189,7 @@ export function Deck({ deckId, toolsHost }: DeckProps) {
         <ControlButton data-hint={`Match Deck ${otherDeckId}.`} label={`Sync deck ${deckId}`} disabled={!hasSource} onClick={() => player.syncTo(otherDeckId)}><Zap size={15}/> Sync</ControlButton>
         <time title="Time remaining">-{formatTime(deck.duration-deck.currentTime)}</time>
       </div>
+      {youtube && deck.list && <DeckPlaylist deckId={deckId} list={deck.list} title={deck.title} onPlay={player.playAt}/>}
       <div className="deck-video" hidden={!youtube}>
         <div id={playerElementId} className="yt-mount"/>
         {!deck.videoId && <strong>YouTube player</strong>}
