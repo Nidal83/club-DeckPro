@@ -353,12 +353,14 @@ export const createYouTubeDeckPlayer = async (
           window.clearTimeout(timeout);
           const ids = listId ? rawPlayer.getPlaylist?.() : null;
           const next = (rawPlayer.getPlaylistIndex?.() ?? 0) + 1;
-          if (ids && next < ids.length && skipped < ids.length) {
+          // Eight failures in a row means YouTube itself is unavailable, so stop and show the reason.
+          if (ids && next < ids.length && skipped < 8) {
             skipped += 1;
             if (wantsPlay) rawPlayer.playVideoAt?.(next);
             else rawPlayer.cuePlaylist?.([...ids], next);
             return;
           }
+          skipped = 0;
           callbacks.onError?.(event);
         },
         onAutoplayBlocked: callbacks.onAutoplayBlocked

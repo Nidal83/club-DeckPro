@@ -7,7 +7,7 @@ import { analyzeYouTubeTempo } from "../bpm/bpmAnalyzer";
 import { deckPlayerRegistry } from "../services/deckPlayerRegistry";
 import { useDjStore } from "../store/djStore";
 import type { DeckId } from "../types/dj";
-import { createYouTubeDeckPlayer, youtubeErrorMessage, type YouTubeDeckPlayer } from "../services/youtubeService";
+import { createYouTubeDeckPlayer, fetchYouTubeTitle, youtubeErrorMessage, type YouTubeDeckPlayer } from "../services/youtubeService";
 
 export function useYouTubeDeck(deckId: DeckId, elementId: string) {
   const deck = useDjStore((state) => state.decks[deckId]);
@@ -191,6 +191,11 @@ export function useYouTubeDeck(deckId: DeckId, elementId: string) {
       if (moved) {
         changeLive(deckId, { loop: 0 });
         player.setPlaybackRate(1 + pitch / 100);
+        const id = list.ids[list.index];
+        void fetchYouTubeTitle(id).then((name) => {
+          const now = useDjStore.getState().decks[deckId];
+          if (playerRef.current === player && now.list?.ids[now.list.index] === id) updateDeck(deckId, { title: name });
+        });
       }
       if (moved || known.ids.length !== list.ids.length || (list.title && list.title !== title)) {
         const tempo = analyzeYouTubeTempo(list.videoId, list.title);
